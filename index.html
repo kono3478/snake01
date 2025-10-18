@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>対戦パズルゲーム</title>
+    <!-- Tailwind CSSを読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* グリッドセルのサイズを動的に調整するためのカスタムスタイル */
+        :root {
+            --grid-cell-size: 30px;
+        }
+
+        body {
+            position: relative; /* ゲームオーバー表示のため */
+        }
+        
+        #title-screen {
+            background-color: rgba(17, 24, 39, 0.9);
+        }
+
+        .game-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(20, 1fr);
+            width: calc(var(--grid-cell-size) * 10);
+            height: calc(var(--grid-cell-size) * 20);
+            border: 2px solid #4a5568; /* темно-серый */
+        }
+
+        .grid-cell {
+            border: 1px solid #2d3748; /* еще темнее-серый */
+            position: relative; /* エフェクトのため */
+            transition: all 0.2s ease-out; /* スムーズな変化 */
+        }
+
+        /* へびの頭の色 */
+        .snake-head {
+            background-color: #3b82f6; /* blue-500 */
+            border-radius: 20%;
+            position: relative; /* 目の位置を決めるための基準 */
+            z-index: 5;
+        }
+
+        /* へびの体の色 */
+        .snake-body {
+            background-color: #68d391; /* green-400 */
+            border-radius: 20%;
+            z-index: 5;
+        }
+        
+        /* P2へびの体の色 */
+        .snake-head-p2 { background-color: #ec4899; /* pink-500 */ }
+        .snake-body-p2 { background-color: #f9a8d4; /* pink-300 */ }
+
+
+        /* お邪魔ブロックの色 */
+        .garbage-block {
+            background-color: #71717a; /* zinc-500 */
+        }
+        
+        /* スペシャルアイテムのスタイル */
+        .special-item {
+            background-color: #facc15; /* yellow-400 */
+            border-radius: 50%;
+            box-shadow: 0 0 8px #fde047, 0 0 16px #fde047; /* 輝きエフェクト */
+            transform: scale(0.8);
+            z-index: 10;
+        }
+
+        /* へびの目 */
+        .snake-head::before, .snake-head::after,
+        .snake-head-p2::before, .snake-head-p2::after {
+            content: '';
+            position: absolute;
+            width: 25%;
+            height: 25%;
+            background-color: white;
+            border-radius: 50%;
+            box-shadow: 0 0 2px black;
+        }
+
+        /* 向きに応じた目の位置 */
+        .snake-head-up::before { top: 20%; left: 20%; }
+        .snake-head-up::after  { top: 20%; right: 20%; }
+
+        .snake-head-down::before { bottom: 20%; left: 20%; }
+        .snake-head-down::after  { bottom: 20%; right: 20%; }
+
+        .snake-head-left::before { top: 20%; left: 20%; }
+        .snake-head-left::after  { bottom: 20%; left: 20%; }
+
+        .snake-head-right::before { top: 20%; right: 20%; }
+        .snake-head-right::after  { bottom: 20%; right: 20%; }
+        
+        /* ターゲットエリアのスタイル */
+        .target-cell {
+            box-shadow: inset 0 0 0 2px #ef4444; /* red-500 */
+        }
+
+        /* ターゲットクリア時のエフェクト */
+        .clear-effect {
+            background-color: #fef08a !important; /* yellow-200 */
+            transform: scale(1.2);
+            border-radius: 50%;
+        }
+        
+        /* お邪魔ブロック消去時のエフェクト */
+        .garbage-clear-effect {
+            animation: garbage-disappear 0.3s ease-out forwards;
+        }
+
+        @keyframes garbage-disappear {
+            from {
+                background-color: #a16207; /* yellow-700 */
+                transform: scale(1);
+            }
+            to {
+                background-color: #fca5a5; /* red-300 */
+                transform: scale(0);
+            }
+        }
+
+        /* 画面が小さいデバイス向けのレスポンシブ対応 */
+        @media (max-width: 768px) {
+            :root {
+                --grid-cell-size: 20px;
+            }
+            .game-container {
+                flex-direction: column;
+                align-items: center;
+            }
+        }
+        @media (max-width: 480px) {
+            :root {
+                --grid-cell-size: 15px;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex items-center justify-center min-h-screen p-4">
+
+    <!-- タイトル画面 -->
+    <div id="title-screen" class="w-full max-w-4xl text-center p-8 rounded-lg">
+        <h1 class="text-6xl font-bold text-yellow-300 mb-8">スネーク・アタック</h1>
+        <div class="rules bg-gray-800 p-6 rounded-lg mb-8 text-left max-w-2xl mx-auto">
+            <h2 class="text-2xl font-bold mb-4 text-center">ルール説明</h2>
+            <ul class="list-disc list-inside space-y-2">
+                <li>へびを操作して、<span class="text-red-400 font-bold">赤い枠</span>（ターゲット）を体で全部うめよう！</li>
+                <li>ターゲットをうめたら、確定キー（P1: Q / P2: Shift）を押してクリア！</li>
+                <li>クリアすると相手のフィールドにお邪魔ブロックが出現！</li>
+                <li><span class="text-yellow-400 font-bold">黄色いアイテム</span>を取ると、お邪魔ブロックを１つ壊せるよ。</li>
+                <li>へびが完全に行き場をなくすと負け。</li>
+                <li>ゲーム中に <span class="text-blue-400 font-bold">Backspace</span> キーを押すとタイトルに戻る。</li>
+            </ul>
+        </div>
+        <div class="flex justify-center gap-8">
+            <button id="vs-player-btn" class="px-8 py-4 bg-blue-500 text-white font-bold rounded-lg text-2xl hover:bg-blue-600 transition-colors">2P対戦</button>
+            <button id="vs-com-btn" class="px-8 py-4 bg-pink-500 text-white font-bold rounded-lg text-2xl hover:bg-pink-600 transition-colors">COM対戦</button>
+        </div>
+    </div>
+    
+    <!-- ゲーム画面 -->
+    <div id="game-screen" class="hidden w-full max-w-7xl text-center">
+        <h1 class="text-4xl font-bold mb-8">対戦パズルゲーム</h1>
+        <div class="game-container flex flex-wrap justify-center gap-8">
+            <div id="player1-field">
+                <h2 class="text-2xl mb-4 font-semibold">Player 1</h2>
+                <div id="player1-grid" class="game-grid bg-gray-800 rounded-lg shadow-lg"></div>
+            </div>
+            <div id="player2-field">
+                <h2 class="text-2xl mb-4 font-semibold">Player 2 (COM)</h2>
+                <div id="player2-grid" class="game-grid bg-gray-800 rounded-lg shadow-lg"></div>
+            </div>
+        </div>
+        <div class="mt-8 text-gray-400 leading-relaxed">
+            <p>P1: WASDキーで移動, Qで確定 | アイテム: <span id="p1-item-count">0</span></p>
+            <p>P2: 矢印キーで移動, Shiftで確定 | アイテム: <span id="p2-item-count">0</span></p>
+        </div>
+    </div>
+
+
+    <div id="game-over-overlay" class="hidden fixed inset-0 bg-black bg-opacity-75 flex flex-col items-center justify-center z-20">
+        <h2 id="winner-message" class="text-5xl font-bold text-yellow-400 mb-4"></h2>
+        <p class="text-xl text-white mb-8">の勝利！</p>
+        <button id="restart-button" class="mt-4 px-8 py-4 bg-green-500 text-white font-bold rounded-lg text-2xl hover:bg-green-600 transition-colors">タイトルに戻る</button>
+    </div>
+
+    <script>
+        // DOM Elements
+        const titleScreen = document.getElementById('title-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const vsPlayerBtn = document.getElementById('vs-player-btn');
+        const vsComBtn = document.getElementById('vs-com-btn');
+        const player1Grid = document.getElementById('player1-grid');
+        const player2Grid = document.getElementById('player2-grid');
+        const player2Title = player2Grid.parentElement.querySelector('h2');
+        const gameOverOverlay = document.getElementById('game-over-overlay');
+        const winnerMessage = document.getElementById('winner-message');
+        const restartButton = document.getElementById('restart-button');
+        
+        // Game Constants
+        const rows = 20;
+        const cols = 10;
+        
+        // Game State
+        let isGameActive = false;
+        let gameMode = 'vsPlayer'; // 'vsPlayer' or 'vsCOM'
+        let comInterval = null;
+        let audioCtx;
+
+        // --- Sound Effects ---
+        function playSound(type) {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            
+            switch (type) {
+                case 'start': {
+                    const osc = audioCtx.createOscillator();
+                    osc.frequency.setValueAtTime(261.63, now); // C4
+                    osc.frequency.linearRampToValueAtTime(523.25, now + 0.2); // C5
+                    osc.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                    break;
+                }
+                case 'move': {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(100, now);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                    break;
+                }
+                case 'clear': {
+                    [392.00, 493.88, 587.33].forEach((freq, i) => {
+                        const osc = audioCtx.createOscillator();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, now + i * 0.1);
+                        osc.connect(audioCtx.destination);
+                        osc.start(now + i * 0.1);
+                        osc.stop(now + i * 0.1 + 0.1);
+                    });
+                    break;
+                }
+                case 'getItem': {
+                     const osc = audioCtx.createOscillator();
+                     osc.type = 'triangle';
+                     osc.frequency.setValueAtTime(783.99, now); // G5
+                     osc.connect(audioCtx.destination);
+                     osc.start(now);
+                     osc.stop(now + 0.1);
+                     break;
+                }
+                 case 'breakGarbage': {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(200, now);
+                    osc.frequency.exponentialRampToValueAtTime(50, now + 0.2);
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.2);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.2);
+                    break;
+                }
+                case 'gameOver': {
+                    [207.65, 155.56, 103.83].forEach((freq, i) => {
+                        const osc = audioCtx.createOscillator();
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(freq, now + i * 0.15);
+                        osc.connect(audioCtx.destination);
+                        osc.start(now + i * 0.15);
+                        osc.stop(now + i * 0.15 + 0.15);
+                    });
+                    break;
+                }
+            }
+        }
+
+        // Initialize Grids
+        createGrid(player1Grid);
+        createGrid(player2Grid);
+
+        // --- State Objects ---
+        let p1State, p2State;
+
+        function resetState() {
+            // ... (変更なし)
+        }
+
+        // --- Core Game Functions ---
+        function createGrid(container) {
+            // ... (変更なし)
+        }
+        
+        function returnToTitle() {
+            isGameActive = false;
+            clearInterval(comInterval);
+            comInterval = null;
+            
+            gameScreen.classList.add('hidden');
+            gameOverOverlay.classList.add('hidden');
+            titleScreen.classList.remove('hidden');
+        }
+
+        function startGame(mode) {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            playSound('start');
+
+            gameMode = mode;
+            titleScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+
+            if (mode === 'vsCOM') {
+                player2Title.textContent = 'Player 2 (COM)';
+            } else {
+                 player2Title.textContent = 'Player 2';
+            }
+            
+            resetState();
+            isGameActive = true;
+
+            generateNewTarget(p1State);
+            generateNewTarget(p2State);
+            drawAll();
+
+            if (mode === 'vsCOM') {
+                comInterval = setInterval(comAI, 400); // COMの思考速度
+            }
+        }
+        
+        function moveSnake(state, opponentState) {
+            const head = state.snake[0];
+            const newHead = { x: head.x + state.dx, y: head.y + state.dy };
+            
+            if (!isValidMove(state, newHead)) return;
+            playSound('move');
+            
+            const newHeadKey = `${newHead.x},${newHead.y}`;
+
+            if (state.garbage.has(newHeadKey)) {
+                if (state.items > 0) {
+                    playSound('breakGarbage');
+                    state.items--;
+                    const cell = state.cells[newHead.y * cols + newHead.x];
+                    cell.classList.remove('garbage-block');
+                    cell.classList.add('garbage-clear-effect');
+                    setTimeout(() => cell.classList.remove('garbage-clear-effect'), 300);
+                    state.garbage.delete(newHeadKey);
+                } else { return; }
+            }
+            if (state.itemPos && newHead.x === state.itemPos.x && newHead.y === state.itemPos.y) {
+                playSound('getItem');
+                state.items++;
+                state.itemPos = null;
+            }
+            state.snake.unshift(newHead);
+            if (state.shouldGrow) {
+                state.shouldGrow = false;
+            } else {
+                state.snake.pop();
+            }
+            drawAll();
+            checkGameOver(state, opponentState.name);
+        }
+        
+        function isValidMove(state, head) {
+            // ... (変更なし)
+        }
+
+        function isStuck(state) {
+            // ... (変更なし)
+        }
+
+        function handleGameOver(winnerName) {
+            if (!isGameActive) return;
+            playSound('gameOver');
+            isGameActive = false;
+            clearInterval(comInterval);
+            winnerMessage.textContent = winnerName;
+            gameOverOverlay.classList.remove('hidden');
+        }
+
+        function checkGameOver(state, opponentName) {
+            // ... (変更なし)
+        }
+
+        function handleTargetClear(state, opponentState) {
+            playSound('clear');
+            const clearedSize = state.targetSize;
+            const cellsToClear = [];
+            state.targetArea.forEach(s => cellsToClear.push(state.cells[s.y * cols + s.x]));
+            
+            cellsToClear.forEach(cell => {
+                cell.classList.remove('target-cell');
+                cell.classList.add('clear-effect');
+            });
+            state.targetArea = [];
+
+            setTimeout(() => {
+                cellsToClear.forEach(cell => cell.classList.remove('clear-effect'));
+                state.shouldGrow = true;
+                state.targetSize++;
+                sendGarbage(opponentState, clearedSize);
+                generateNewTarget(state);
+                generateSpecialItem(state);
+                drawAll();
+                checkGameOver(opponentState, state.name);
+            }, 300);
+        }
+
+        // --- COM AI ---
+        function comAI() {
+            // ... (変更なし)
+        }
+
+        // --- Event Listeners ---
+        vsPlayerBtn.addEventListener('click', () => startGame('vsPlayer'));
+        vsComBtn.addEventListener('click', () => startGame('vsCOM'));
+        restartButton.addEventListener('click', returnToTitle);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Backspace' && isGameActive) {
+                e.preventDefault();
+                returnToTitle();
+                return;
+            }
+            if (!isGameActive) return;
+            const key = e.key.toLowerCase();
+            
+            // Player 1
+            if (['w', 'a', 's', 'd'].includes(key)) {
+                let moved = false;
+                if (key === 'w' && p1State.dy !== 1) { p1State.dx = 0; p1State.dy = -1; moved = true; }
+                if (key === 's' && p1State.dy !== -1) { p1State.dx = 0; p1State.dy = 1; moved = true; }
+                if (key === 'a' && p1State.dx !== 1) { p1State.dx = -1; p1State.dy = 0; moved = true; }
+                if (key === 'd' && p1State.dx !== -1) { p1State.dx = 1; p1State.dy = 0; moved = true; }
+                if (moved) moveSnake(p1State, p2State);
+            }
+            if (key === 'q' && isTargetCovered(p1State)) {
+                handleTargetClear(p1State, p2State);
+            }
+
+            // Player 2 (Human only)
+            if (gameMode === 'vsPlayer') {
+                if (e.key.startsWith('Arrow')) {
+                    let moved = false;
+                    if (e.key === 'ArrowUp' && p2State.dy !== 1) { p2State.dx = 0; p2State.dy = -1; moved = true; }
+                    if (e.key === 'ArrowDown' && p2State.dy !== -1) { p2State.dx = 0; p2State.dy = 1; moved = true; }
+                    if (e.key === 'ArrowLeft' && p2State.dx !== 1) { p2State.dx = -1; p2State.dy = 0; moved = true; }
+                    if (e.key === 'ArrowRight' && p2State.dx !== -1) { p2State.dx = 1; p2State.dy = 0; moved = true; }
+                    if (moved) moveSnake(p2State, p1State);
+                }
+                if (e.key === 'Shift' && isTargetCovered(p2State)) {
+                    handleTargetClear(p2State, p1State);
+                }
+            }
+        });
+        
+        // --- Utility Functions (unchanged) ---
+        function resetState() {
+            p1State = {
+                name: 'Player 1',
+                cells: player1Grid.querySelectorAll('.grid-cell'),
+                snake: [ { x: 4, y: 10 }, { x: 4, y: 11 }, { x: 4, y: 12 }, { x: 4, y: 13 } ],
+                dx: 0, dy: -1,
+                targetArea: [],
+                shouldGrow: false,
+                targetSize: 4,
+                garbage: new Set(),
+                itemPos: null,
+                items: 0,
+                itemCountSpan: document.getElementById('p1-item-count'),
+                headClass: 'snake-head',
+                bodyClass: 'snake-body'
+            };
+            p2State = {
+                name: 'Player 2',
+                cells: player2Grid.querySelectorAll('.grid-cell'),
+                snake: [ { x: 4, y: 10 }, { x: 4, y: 11 }, { x: 4, y: 12 }, { x: 4, y: 13 } ],
+                dx: 0, dy: -1,
+                targetArea: [],
+                shouldGrow: false,
+                targetSize: 4,
+                garbage: new Set(),
+                itemPos: null,
+                items: 0,
+                itemCountSpan: document.getElementById('p2-item-count'),
+                headClass: 'snake-head-p2',
+                bodyClass: 'snake-body-p2'
+            };
+        }
+        function createGrid(container) {
+            container.innerHTML = '';
+            for (let i = 0; i < rows * cols; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('grid-cell');
+                container.appendChild(cell);
+            }
+        }
+        function isValidMove(state, head) {
+            if (head.x < 0 || head.x >= cols || head.y < 0 || head.y >= rows) return false;
+            const headKey = `${head.x},${head.y}`;
+            if (new Set(state.snake.slice(0, -1).map(s => `${s.x},${s.y}`)).has(headKey)) return false;
+            if (state.garbage.has(headKey) && state.items === 0) return false;
+            return true;
+        }
+        function isStuck(state) {
+            const head = state.snake[0];
+            const possibleMoves = [
+                { x: head.x, y: head.y - 1 }, { x: head.x, y: head.y + 1 }, 
+                { x: head.x - 1, y: head.y }, { x: head.x + 1, y: head.y }
+            ];
+            return possibleMoves.every(move => !isValidMove(state, move));
+        }
+        function checkGameOver(state, opponentName) {
+            if (isStuck(state)) {
+                handleGameOver(opponentName);
+            }
+        }
+        function comAI() {
+            if (!isGameActive || !p2State.targetArea || p2State.targetArea.length === 0) return;
+            if (isTargetCovered(p2State)) {
+                handleTargetClear(p2State, p1State);
+                return;
+            }
+            const head = p2State.snake[0];
+            const snakeSet = new Set(p2State.snake.map(s => `${s.x},${s.y}`));
+            const goal = p2State.targetArea.find(t => !snakeSet.has(`${t.x},${t.y}`)) || p2State.targetArea[0];
+            const moves = [
+                { dx: 0, dy: -1 }, { dx: 0, dy: 1 }, { dx: -1, dy: 0 }, { dx: 1, dy: 0 }
+            ];
+            moves.sort((a, b) => {
+                const distA = Math.abs(head.x + a.dx - goal.x) + Math.abs(head.y + a.dy - goal.y);
+                const distB = Math.abs(head.x + b.dx - goal.x) + Math.abs(head.y + b.dy - goal.y);
+                return distA - distB;
+            });
+            for (const move of moves) {
+                const newHead = { x: head.x + move.dx, y: head.y + move.dy };
+                if (isValidMove(p2State, newHead)) {
+                    p2State.dx = move.dx;
+                    p2State.dy = move.dy;
+                    moveSnake(p2State, p1State);
+                    return;
+                }
+            }
+        }
+        function generateNewTarget(state) {
+            while (true) {
+                const newTarget = [];
+                const visited = new Set();
+                const snakeCoords = new Set(state.snake.map(s => `${s.x},${s.y}`));
+                let startX, startY;
+                do {
+                    startX = Math.floor(Math.random() * cols);
+                    startY = Math.floor(Math.random() * rows);
+                } while (snakeCoords.has(`${startX},${startY}`));
+                let currentPoint = { x: startX, y: startY };
+                newTarget.push(currentPoint);
+                visited.add(`${currentPoint.x},${currentPoint.y}`);
+                for (let i = 1; i < state.targetSize; i++) {
+                    const neighbors = [
+                        { x: currentPoint.x, y: currentPoint.y - 1 }, { x: currentPoint.x, y: currentPoint.y + 1 },
+                        { x: currentPoint.x - 1, y: currentPoint.y }, { x: currentPoint.x + 1, y: currentPoint.y }
+                    ];
+                    const validNeighbors = neighbors.filter(n =>
+                        n.x >= 0 && n.x < cols && n.y >= 0 && n.y < rows && !visited.has(`${n.x},${n.y}`)
+                    );
+                    if (validNeighbors.length === 0) break;
+                    currentPoint = validNeighbors[Math.floor(Math.random() * validNeighbors.length)];
+                    newTarget.push(currentPoint);
+                    visited.add(`${currentPoint.x},${currentPoint.y}`);
+                }
+                if (newTarget.length === state.targetSize) {
+                    state.targetArea = newTarget; return;
+                }
+            }
+        }
+        function generateSpecialItem(state) {
+            if (state.itemPos) return;
+            const occupiedCoords = new Set(state.snake.map(s => `${s.x},${s.y}`));
+            state.garbage.forEach(coord => occupiedCoords.add(coord));
+            if (state.targetArea) {
+                state.targetArea.forEach(t => occupiedCoords.add(`${t.x},${t.y}`));
+            }
+            const emptyCells = [];
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    if (!occupiedCoords.has(`${x},${y}`)) emptyCells.push({ x, y });
+                }
+            }
+            if (emptyCells.length > 0) {
+                state.itemPos = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+            }
+        }
+        function isTargetCovered(state) {
+            if (!state.targetArea || state.targetArea.length === 0) return false;
+            const snakeCoords = new Set(state.snake.map(s => `${s.x},${s.y}`));
+            return state.targetArea.every(t => snakeCoords.has(`${t.x},${t.y}`));
+        }
+        function sendGarbage(state, count) {
+            for (let i = 0; i < count; i++) {
+                if (state.garbage.size >= rows * cols - state.snake.length) break;
+                let x, y, key;
+                const snakeCoords = new Set(state.snake.map(s => `${s.x},${s.y}`));
+                const targetCoords = new Set(state.targetArea ? state.targetArea.map(t => `${t.x},${t.y}`) : []);
+                do {
+                    x = Math.floor(Math.random() * cols);
+                    y = Math.floor(Math.random() * rows);
+                    key = `${x},${y}`;
+                } while (state.garbage.has(key) || snakeCoords.has(key) || targetCoords.has(key));
+                state.garbage.add(key);
+            }
+        }
+        function drawAll() {
+            drawPlayer(p1State);
+            drawPlayer(p2State);
+            p1State.itemCountSpan.textContent = p1State.items;
+            p2State.itemCountSpan.textContent = p2State.items;
+        }
+        function drawPlayer(state) {
+            state.cells.forEach(cell => cell.className = 'grid-cell');
+            if (state.targetArea) {
+                state.targetArea.forEach(s => state.cells[s.y * cols + s.x].classList.add('target-cell'));
+            }
+            state.garbage.forEach(coord => {
+                const [x, y] = coord.split(',').map(Number);
+                state.cells[y * cols + x].classList.add('garbage-block');
+            });
+            if (state.itemPos) {
+                state.cells[state.itemPos.y * cols + state.itemPos.x].classList.add('special-item');
+            }
+            state.snake.forEach((segment, index) => {
+                const cell = state.cells[segment.y * cols + segment.x];
+                if (index === 0) {
+                    cell.classList.add(state.headClass);
+                    if (state.dy === -1) cell.classList.add('snake-head-up');
+                    else if (state.dy === 1) cell.classList.add('snake-head-down');
+                    else if (state.dx === -1) cell.classList.add('snake-head-left');
+                    else if (state.dx === 1) cell.classList.add('snake-head-right');
+                } else {
+                    cell.classList.add(state.bodyClass);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
+
